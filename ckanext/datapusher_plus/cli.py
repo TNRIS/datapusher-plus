@@ -12,6 +12,7 @@ import ckan.model as model
 import ckan.plugins.toolkit as tk
 import ckanext.datastore.backend as datastore_backend
 from ckan.cli import error_shout
+import ckanext.twdh_schema.helpers as twdh_schema_helpers
 
 if tk.check_ckan_version("2.10"):
     from ckan.types import Context
@@ -56,6 +57,10 @@ def resubmit(yes: bool):
     confirm(yes)
 
     resource_ids = datastore_backend.get_all_resources_ids_in_datastore()
+    resource_ids = [
+        resource_id for resource_id in resource_ids
+        if not should_skip_resubmit(resource_id)
+    ]
     _submit(resource_ids)
 
 
@@ -110,6 +115,34 @@ def _submit(resources: list[str]):
         else:
             click.echo("Fail")
 
+def should_skip_resubmit(resource_id):
+    """Skip resources belonging to inactive organizations."""
+
+    resource = model.Resource.get(resource_id)
+
+    if resource is None:
+        return True
+
+    package = model.Package.get(resource.package_id)
+
+    if package is None:
+        return True
+
+    if package.state == model.State.DELETED:
+        return True
+
+    if twdh_schema_helpers.is_organization_inactive(package.owner_org):
+
+        log.info(
+            "Skipping DataPusher+ resubmit for resource %s: "
+            "organization %s is inactive",
+            resource_id,
+            package.owner_org
+        )
+
+        return True
+
+    return False
 
 def get_commands():
     return [datapusher_plus]
